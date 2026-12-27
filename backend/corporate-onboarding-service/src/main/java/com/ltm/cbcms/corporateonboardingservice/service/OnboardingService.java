@@ -39,7 +39,7 @@ public class OnboardingService {
         app.setCorporateId(newCorporateId());
         app.setApplicantUserId(user.userId());
         app.setStatus(ApplicationStatus.DRAFT);
-        apply(app, details);
+        apply(app, details, false);
         return toResponse(appRepo.saveAndFlush(app));
     }
 
@@ -51,7 +51,7 @@ public class OnboardingService {
             throw ApiException.conflict("VERSION_CONFLICT",
                     "Application was modified by someone else. Reload and try again.");
         }
-        apply(app, req.details());
+        apply(app, req.details(), true);
         return toResponse(appRepo.saveAndFlush(app));
     }
 
@@ -153,16 +153,47 @@ public class OnboardingService {
     }
 
     @Transactional(readOnly = true)
-    public List<ApplicationResponse> list(CurrentUser user, ApplicationStatus status) {
+    public List<ApplicationResponse> list(
+            CurrentUser user,
+            ApplicationStatus status) {
+
         List<OnboardingApplication> apps;
+
         if (user.hasRole(ONBOARDING_OFFICER)) {
-            apps = appRepo.findByStatusOrderByCreatedAtAsc(status == null ? ApplicationStatus.SUBMITTED : status);
+
+            apps = appRepo.findByStatusOrderByCreatedAtAsc(
+                    status == null
+                            ? ApplicationStatus.SUBMITTED
+                            : status
+            );
+
         } else if (user.hasRole(CORPORATE_ADMIN)) {
-            apps = appRepo.findByApplicantUserIdOrderByCreatedAtDesc(user.userId());
+
+            if (status == null) {
+
+                apps = appRepo.findByApplicantUserIdOrderByCreatedAtDesc(
+                        user.userId()
+                );
+
+            } else {
+
+                apps = appRepo
+                        .findByApplicantUserIdAndStatusOrderByCreatedAtDesc(
+                                user.userId(),
+                                status
+                        );
+            }
+
         } else {
-            throw ApiException.forbidden("You are not allowed to view onboarding applications.");
+
+            throw ApiException.forbidden(
+                    "You are not allowed to view onboarding applications."
+            );
         }
-        return apps.stream().map(this::toResponse).toList();
+
+        return apps.stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     // ---------- Helpers ----------
@@ -193,7 +224,11 @@ public class OnboardingService {
         }
     }
 
-    private void apply(OnboardingApplication app, ApplicationDetails d) {
+    private void apply(
+            OnboardingApplication app,
+            ApplicationDetails d,
+            boolean isUpdate
+    ) {
         app.setLegalName(d.legalName());
         app.setRegistrationNumber(d.registrationNumber());
         app.setEntityType(d.entityType());
@@ -201,8 +236,11 @@ public class OnboardingService {
         app.setRegisteredAddress(d.registeredAddress());
         app.setOperatingAddress(d.operatingAddress());
         app.setIndustry(d.industry());
-        app.setTaxIdentifier(d.taxIdentifier());
         app.setCountryCode(d.countryCode());
+
+        if (!isUpdate || (d.taxIdentifier() != null && !d.taxIdentifier().isBlank())) {
+            app.setTaxIdentifier(d.taxIdentifier());
+        }
     }
 
     private String newCorporateId() {

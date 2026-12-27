@@ -9,4 +9,10 @@ public interface OnboardingApplicationRepository extends JpaRepository<Onboardin
     List<OnboardingApplication> findByStatusOrderByCreatedAtAsc(ApplicationStatus status);
     List<OnboardingApplication> findByApplicantUserIdOrderByCreatedAtDesc(String applicantUserId);
     boolean existsByCorporateId(String corporateId);
+    List<OnboardingApplication>
+    findByApplicantUserIdAndStatusOrderByCreatedAtDesc(
+            String applicantUserId,
+            ApplicationStatus status
+    );
+
 }

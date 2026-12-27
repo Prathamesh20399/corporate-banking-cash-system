@@ -94,28 +94,29 @@ public class CorporateProvisioningWorker {
 
     private boolean isRetryable(Exception exception) {
 
-        Throwable cause = exception;
+        Throwable current = exception;
 
-        while (cause != null) {
+        while (current != null) {
 
-            if (cause instanceof CallNotPermittedException) {
+            if (current instanceof CallNotPermittedException) {
                 return true;
             }
 
-            if (cause instanceof RetryableException) {
+            if (current instanceof RetryableException) {
                 return true;
             }
 
-            if (cause instanceof FeignException feignException) {
+            if (current instanceof FeignException feignException) {
 
                 int status = feignException.status();
 
-                return status == 429
-                        || status == -1
+                return status == -1
+                        || status == 408
+                        || status == 429
                         || status >= 500;
             }
 
-            cause = cause.getCause();
+            current = current.getCause();
         }
 
         return false;
