@@ -30,10 +30,47 @@ public class DevDataSeeder implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        ensureUser("admin@cbcms.local",     "Platform Admin",          "BANK",      null,       "PLATFORM_ADMIN");
-        ensureUser("maker@cbcms.local",     "Asha Maker",              "CORPORATE", "CORP-001", "PAYMENT_MAKER");
-        ensureUser("corpadmin@cbcms.local", "Corporate Admin Tester",  "CORPORATE", null,       "CORPORATE_ADMIN");
-        ensureUser("officer@cbcms.local",   "Onboarding Officer",      "BANK",      null,       "BANK_ONBOARDING_OFFICER");
+
+        ensureUser(
+                "admin@cbcms.local",
+                "Platform Admin",
+                "BANK",
+                null,
+                "PLATFORM_ADMIN"
+        );
+
+        ensureUser(
+                "maker@cbcms.local",
+                "Asha Maker",
+                "CORPORATE",
+                "CORP-001",
+                "PAYMENT_MAKER"
+        );
+
+        ensureUser(
+                "corpadmin@cbcms.local",
+                "Corporate Admin Tester",
+                "CORPORATE",
+                null,
+                "CORPORATE_ADMIN"
+        );
+
+        ensureUser(
+                "officer@cbcms.local",
+                "Onboarding Officer",
+                "BANK",
+                null,
+                "BANK_ONBOARDING_OFFICER"
+        );
+
+        // NEW BANK CORPORATE ADMIN
+        ensureUser(
+                "bankcorpadmin@cbcms.local",
+                "Bank Corporate Administrator",
+                "BANK",
+                null,
+                "BANK_CORPORATE_ADMIN"
+        );
     }
 
     private void ensureUser(String email, String name, String type, String corporateId, String roleCode) {

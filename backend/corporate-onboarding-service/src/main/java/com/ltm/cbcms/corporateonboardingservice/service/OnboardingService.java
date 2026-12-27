@@ -8,9 +8,12 @@ import com.ltm.cbcms.corporateonboardingservice.repository.DocumentMetadataRepos
 import com.ltm.cbcms.corporateonboardingservice.repository.OnboardingApplicationRepository;
 import com.ltm.cbcms.corporateonboardingservice.repository.ReviewDecisionRepository;
 import com.ltm.cbcms.corporateonboardingservice.security.CurrentUser;
+
 import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
@@ -20,46 +23,90 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class OnboardingService {
-    private static final String CORPORATE_ADMIN = "CORPORATE_ADMIN";
-    private static final String ONBOARDING_OFFICER = "BANK_ONBOARDING_OFFICER";
+
+    // Bank-side onboarding roles
+    private static final String BANK_CORPORATE_ADMIN =
+            "BANK_CORPORATE_ADMIN";
+
+    private static final String ONBOARDING_OFFICER =
+            "BANK_ONBOARDING_OFFICER";
+
     private static final Set<ApplicationStatus> EDITABLE =
-            EnumSet.of(ApplicationStatus.DRAFT, ApplicationStatus.CLARIFICATION_REQUIRED);
+            EnumSet.of(
+                    ApplicationStatus.DRAFT,
+                    ApplicationStatus.CLARIFICATION_REQUIRED
+            );
 
     private final OnboardingApplicationRepository appRepo;
     private final DocumentMetadataRepository docRepo;
     private final ReviewDecisionRepository decisionRepo;
     private final CorporateProvisioningOutboxRepository outboxRepository;
 
-    // ---------- Applicant (Corporate Admin) ----------
+    // --------------------------------------------------
+    // BANK CORPORATE ADMIN: CREATE APPLICATION
+    // --------------------------------------------------
 
     @Transactional
-    public ApplicationResponse create(CurrentUser user, ApplicationDetails details) {
-        requireRole(user, CORPORATE_ADMIN);
+    public ApplicationResponse create(
+            CurrentUser user,
+            ApplicationDetails details) {
+
+        requireRole(user, BANK_CORPORATE_ADMIN);
+
         OnboardingApplication app = new OnboardingApplication();
+
         app.setCorporateId(newCorporateId());
         app.setApplicantUserId(user.userId());
         app.setStatus(ApplicationStatus.DRAFT);
+
         apply(app, details, false);
+
         return toResponse(appRepo.saveAndFlush(app));
     }
 
+    // --------------------------------------------------
+    // BANK CORPORATE ADMIN: UPDATE APPLICATION
+    // --------------------------------------------------
+
     @Transactional
-    public ApplicationResponse update(CurrentUser user, String id, UpdateApplicationRequest req) {
+    public ApplicationResponse update(
+            CurrentUser user,
+            String id,
+            UpdateApplicationRequest req) {
+
         OnboardingApplication app = loadOwned(user, id);
+
         requireEditable(app);
+
         if (app.getVersion() != req.expectedVersion()) {
-            throw ApiException.conflict("VERSION_CONFLICT",
-                    "Application was modified by someone else. Reload and try again.");
+
+            throw ApiException.conflict(
+                    "VERSION_CONFLICT",
+                    "Application was modified by someone else. Reload and try again."
+            );
         }
+
         apply(app, req.details(), true);
+
         return toResponse(appRepo.saveAndFlush(app));
     }
 
+    // --------------------------------------------------
+    // BANK CORPORATE ADMIN: REGISTER DOCUMENT
+    // --------------------------------------------------
+
     @Transactional
-    public ApplicationResponse addDocument(CurrentUser user, String id, DocumentRequest req) {
+    public ApplicationResponse addDocument(
+            CurrentUser user,
+            String id,
+            DocumentRequest req) {
+
         OnboardingApplication app = loadOwned(user, id);
+
         requireEditable(app);
+
         DocumentMetadata doc = new DocumentMetadata();
+
         doc.setApplicationId(id);
         doc.setDocumentType(req.documentType());
         doc.setFileName(req.fileName());
@@ -67,63 +114,124 @@ public class OnboardingService {
         doc.setChecksum(req.checksum());
         doc.setUploadedBy(user.userId());
         doc.setScanStatus("PENDING");
+
         docRepo.save(doc);
+
         return toResponse(app);
     }
 
+    // --------------------------------------------------
+    // BANK CORPORATE ADMIN: SUBMIT APPLICATION
+    // --------------------------------------------------
+
     @Transactional
-    public ApplicationResponse submit(CurrentUser user, String id) {
+    public ApplicationResponse submit(
+            CurrentUser user,
+            String id) {
+
         OnboardingApplication app = loadOwned(user, id);
+
         requireEditable(app);
+
         if (docRepo.findByApplicationId(id).isEmpty()) {
-            throw ApiException.conflict("DOCUMENTS_REQUIRED", "Add at least one document before submitting.");
+
+            throw ApiException.conflict(
+                    "DOCUMENTS_REQUIRED",
+                    "Add at least one document before submitting."
+            );
         }
-        // A resubmission after clarification is a new, separately reviewed version
-        if (app.getStatus() == ApplicationStatus.CLARIFICATION_REQUIRED) {
-            app.setApplicationVersion(app.getApplicationVersion() + 1);
+
+        // Resubmission after clarification creates
+        // a new application review version.
+
+        if (app.getStatus() ==
+                ApplicationStatus.CLARIFICATION_REQUIRED) {
+
+            app.setApplicationVersion(
+                    app.getApplicationVersion() + 1
+            );
         }
+
         app.setStatus(ApplicationStatus.SUBMITTED);
         app.setSubmittedBy(user.userId());
         app.setSubmittedAt(Instant.now());
+
         return toResponse(appRepo.saveAndFlush(app));
     }
 
-    // ---------- Reviewer (Bank Onboarding Officer) ----------
+    // --------------------------------------------------
+    // BANK ONBOARDING OFFICER: REVIEW APPLICATION
+    // --------------------------------------------------
 
     @Transactional
-    public ApplicationResponse decide(CurrentUser user, String id, DecisionRequest req) {
+    public ApplicationResponse decide(
+            CurrentUser user,
+            String id,
+            DecisionRequest req) {
+
         requireRole(user, ONBOARDING_OFFICER);
+
         OnboardingApplication app = load(id);
+
         if (app.getStatus() != ApplicationStatus.SUBMITTED) {
-            throw ApiException.conflict("APPLICATION_STATE_CONFLICT",
-                    "Only submitted applications can be reviewed.");
+
+            throw ApiException.conflict(
+                    "APPLICATION_STATE_CONFLICT",
+                    "Only submitted applications can be reviewed."
+            );
         }
+
+        // Prevent self-approval.
+
         if (app.getApplicantUserId().equals(user.userId())) {
-            throw ApiException.forbidden("You cannot review your own application.");
+
+            throw ApiException.forbidden(
+                    "You cannot review your own application."
+            );
         }
 
         ApplicationStatus next = switch (req.decision()) {
-            case APPROVE -> ApplicationStatus.APPROVED;
-            case REJECT -> ApplicationStatus.REJECTED;
-            case REQUEST_CLARIFICATION -> ApplicationStatus.CLARIFICATION_REQUIRED;
+
+            case APPROVE ->
+                    ApplicationStatus.APPROVED;
+
+            case REJECT ->
+                    ApplicationStatus.REJECTED;
+
+            case REQUEST_CLARIFICATION ->
+                    ApplicationStatus.CLARIFICATION_REQUIRED;
         };
 
-        ReviewDecision d = new ReviewDecision();
-        d.setApplicationId(id);
-        d.setApplicationVersion(app.getApplicationVersion());
-        d.setReviewerUserId(user.userId());
-        d.setDecision(req.decision());
-        d.setReason(req.reason());
-        d.setChecklist(req.checklist() == null ? null : String.join(",", req.checklist()));
-        decisionRepo.save(d);
+        ReviewDecision decision = new ReviewDecision();
+
+        decision.setApplicationId(id);
+        decision.setApplicationVersion(
+                app.getApplicationVersion()
+        );
+        decision.setReviewerUserId(user.userId());
+        decision.setDecision(req.decision());
+        decision.setReason(req.reason());
+
+        decision.setChecklist(
+                req.checklist() == null
+                        ? null
+                        : String.join(",", req.checklist())
+        );
+
+        decisionRepo.save(decision);
 
         app.setStatus(next);
         app.setReviewedBy(user.userId());
         app.setDecisionReason(req.reason());
 
+        // --------------------------------------------------
+        // AUTOMATIC CORPORATE PROVISIONING
+        // --------------------------------------------------
+
         if (next == ApplicationStatus.APPROVED) {
 
-            if (!outboxRepository.existsByApplicationId(app.getId())) {
+            if (!outboxRepository.existsByApplicationId(
+                    app.getId())) {
 
                 CorporateProvisioningOutbox outbox =
                         new CorporateProvisioningOutbox();
@@ -140,17 +248,43 @@ public class OnboardingService {
         return toResponse(appRepo.saveAndFlush(app));
     }
 
-    // ---------- Read ----------
+    // --------------------------------------------------
+    // VIEW APPLICATION
+    // --------------------------------------------------
 
     @Transactional(readOnly = true)
-    public ApplicationResponse get(CurrentUser user, String id) {
+    public ApplicationResponse get(
+            CurrentUser user,
+            String id) {
+
         OnboardingApplication app = load(id);
-        boolean isOwner = app.getApplicantUserId().equals(user.userId());
-        if (!isOwner && !user.hasRole(ONBOARDING_OFFICER)) {
-            throw ApiException.notFound("Application not found");   // don't reveal it exists
+
+        boolean isBankCorporateAdmin =
+                user.hasRole(BANK_CORPORATE_ADMIN);
+
+        boolean isOnboardingOfficer =
+                user.hasRole(ONBOARDING_OFFICER);
+
+        boolean isOwner =
+                app.getApplicantUserId().equals(user.userId());
+
+        // Bank Corporate Admin can view only owned applications.
+        // Bank Onboarding Officer can view applications for review.
+
+        if (!isOnboardingOfficer &&
+                !(isBankCorporateAdmin && isOwner)) {
+
+            throw ApiException.notFound(
+                    "Application not found"
+            );
         }
+
         return toResponse(app);
     }
+
+    // --------------------------------------------------
+    // LIST APPLICATIONS
+    // --------------------------------------------------
 
     @Transactional(readOnly = true)
     public List<ApplicationResponse> list(
@@ -158,6 +292,8 @@ public class OnboardingService {
             ApplicationStatus status) {
 
         List<OnboardingApplication> apps;
+
+        // Bank officer sees applications for review.
 
         if (user.hasRole(ONBOARDING_OFFICER)) {
 
@@ -167,21 +303,28 @@ public class OnboardingService {
                             : status
             );
 
-        } else if (user.hasRole(CORPORATE_ADMIN)) {
+        }
+
+        // Bank Corporate Admin sees only applications
+        // created by their own user account.
+
+        else if (user.hasRole(BANK_CORPORATE_ADMIN)) {
 
             if (status == null) {
 
-                apps = appRepo.findByApplicantUserIdOrderByCreatedAtDesc(
-                        user.userId()
-                );
+                apps =
+                        appRepo.findByApplicantUserIdOrderByCreatedAtDesc(
+                                user.userId()
+                        );
 
             } else {
 
-                apps = appRepo
-                        .findByApplicantUserIdAndStatusOrderByCreatedAtDesc(
-                                user.userId(),
-                                status
-                        );
+                apps =
+                        appRepo
+                                .findByApplicantUserIdAndStatusOrderByCreatedAtDesc(
+                                        user.userId(),
+                                        status
+                                );
             }
 
         } else {
@@ -196,81 +339,190 @@ public class OnboardingService {
                 .toList();
     }
 
-    // ---------- Helpers ----------
+    // --------------------------------------------------
+    // HELPERS
+    // --------------------------------------------------
 
     private OnboardingApplication load(String id) {
-        return appRepo.findById(id).orElseThrow(() -> ApiException.notFound("Application not found"));
+
+        return appRepo.findById(id)
+                .orElseThrow(() ->
+                        ApiException.notFound(
+                                "Application not found"
+                        )
+                );
     }
 
-    private OnboardingApplication loadOwned(CurrentUser user, String id) {
-        requireRole(user, CORPORATE_ADMIN);
+    private OnboardingApplication loadOwned(
+            CurrentUser user,
+            String id) {
+
+        requireRole(user, BANK_CORPORATE_ADMIN);
+
         OnboardingApplication app = load(id);
-        if (!app.getApplicantUserId().equals(user.userId())) {
-            throw ApiException.notFound("Application not found");
+
+        if (!app.getApplicantUserId().equals(
+                user.userId())) {
+
+            throw ApiException.notFound(
+                    "Application not found"
+            );
         }
+
         return app;
     }
 
-    private void requireRole(CurrentUser user, String role) {
+    private void requireRole(
+            CurrentUser user,
+            String role) {
+
         if (!user.hasRole(role)) {
-            throw ApiException.forbidden("This action requires role " + role);
+
+            throw ApiException.forbidden(
+                    "This action requires role " + role
+            );
         }
     }
 
-    private void requireEditable(OnboardingApplication app) {
+    private void requireEditable(
+            OnboardingApplication app) {
+
         if (!EDITABLE.contains(app.getStatus())) {
-            throw ApiException.conflict("APPLICATION_STATE_CONFLICT",
-                    "Application cannot be changed in status " + app.getStatus());
+
+            throw ApiException.conflict(
+                    "APPLICATION_STATE_CONFLICT",
+                    "Application cannot be changed in status "
+                            + app.getStatus()
+            );
         }
     }
 
     private void apply(
             OnboardingApplication app,
-            ApplicationDetails d,
-            boolean isUpdate
-    ) {
-        app.setLegalName(d.legalName());
-        app.setRegistrationNumber(d.registrationNumber());
-        app.setEntityType(d.entityType());
-        app.setIncorporationDate(d.incorporationDate());
-        app.setRegisteredAddress(d.registeredAddress());
-        app.setOperatingAddress(d.operatingAddress());
-        app.setIndustry(d.industry());
-        app.setCountryCode(d.countryCode());
+            ApplicationDetails details,
+            boolean isUpdate) {
 
-        if (!isUpdate || (d.taxIdentifier() != null && !d.taxIdentifier().isBlank())) {
-            app.setTaxIdentifier(d.taxIdentifier());
+        app.setLegalName(details.legalName());
+
+        app.setRegistrationNumber(
+                details.registrationNumber()
+        );
+
+        app.setEntityType(details.entityType());
+
+        app.setIncorporationDate(
+                details.incorporationDate()
+        );
+
+        app.setRegisteredAddress(
+                details.registeredAddress()
+        );
+
+        app.setOperatingAddress(
+                details.operatingAddress()
+        );
+
+        app.setIndustry(details.industry());
+
+        app.setCountryCode(details.countryCode());
+
+        if (!isUpdate ||
+                (details.taxIdentifier() != null &&
+                        !details.taxIdentifier().isBlank())) {
+
+            app.setTaxIdentifier(
+                    details.taxIdentifier()
+            );
         }
     }
 
     private String newCorporateId() {
+
         String id;
+
         do {
-            id = "CORP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+
+            id = "CORP-" +
+                    UUID.randomUUID()
+                            .toString()
+                            .substring(0, 8)
+                            .toUpperCase();
+
         } while (appRepo.existsByCorporateId(id));
+
         return id;
     }
 
     private static String mask(String value) {
-        if (value == null || value.isBlank()) return null;
-        return value.length() <= 4 ? "****" : "****" + value.substring(value.length() - 4);
+
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+
+        return value.length() <= 4
+                ? "****"
+                : "****" +
+                value.substring(value.length() - 4);
     }
 
-    private ApplicationResponse toResponse(OnboardingApplication a) {
-        var documents = docRepo.findByApplicationId(a.getId()).stream()
-                .map(d -> new DocumentResponse(d.getId(), d.getDocumentType(), d.getFileName(),
-                        d.getScanStatus(), d.getUploadedAt()))
-                .toList();
-        var decisions = decisionRepo.findByApplicationIdOrderByDecidedAtAsc(a.getId()).stream()
-                .map(d -> new DecisionResponse(d.getDecision().name(), d.getReason(), d.getReviewerUserId(),
-                        d.getApplicationVersion(), d.getDecidedAt()))
-                .toList();
+    // --------------------------------------------------
+    // RESPONSE MAPPING
+    // --------------------------------------------------
+
+    private ApplicationResponse toResponse(
+            OnboardingApplication app) {
+
+        var documents =
+                docRepo.findByApplicationId(app.getId())
+                        .stream()
+                        .map(d ->
+                                new DocumentResponse(
+                                        d.getId(),
+                                        d.getDocumentType(),
+                                        d.getFileName(),
+                                        d.getScanStatus(),
+                                        d.getUploadedAt()
+                                )
+                        )
+                        .toList();
+
+        var decisions =
+                decisionRepo
+                        .findByApplicationIdOrderByDecidedAtAsc(
+                                app.getId()
+                        )
+                        .stream()
+                        .map(d ->
+                                new DecisionResponse(
+                                        d.getDecision().name(),
+                                        d.getReason(),
+                                        d.getReviewerUserId(),
+                                        d.getApplicationVersion(),
+                                        d.getDecidedAt()
+                                )
+                        )
+                        .toList();
+
         return new ApplicationResponse(
-                a.getId(), a.getCorporateId(), a.getApplicantUserId(),
-                a.getLegalName(), a.getRegistrationNumber(), a.getEntityType(),
-                a.getIncorporationDate(), a.getRegisteredAddress(), a.getOperatingAddress(),
-                a.getIndustry(), mask(a.getTaxIdentifier()), a.getCountryCode(),
-                a.getApplicationVersion(), a.getStatus().name(), a.getSubmittedAt(),
-                a.getDecisionReason(), a.getVersion(), documents, decisions);
+                app.getId(),
+                app.getCorporateId(),
+                app.getApplicantUserId(),
+                app.getLegalName(),
+                app.getRegistrationNumber(),
+                app.getEntityType(),
+                app.getIncorporationDate(),
+                app.getRegisteredAddress(),
+                app.getOperatingAddress(),
+                app.getIndustry(),
+                mask(app.getTaxIdentifier()),
+                app.getCountryCode(),
+                app.getApplicationVersion(),
+                app.getStatus().name(),
+                app.getSubmittedAt(),
+                app.getDecisionReason(),
+                app.getVersion(),
+                documents,
+                decisions
+        );
     }
 }

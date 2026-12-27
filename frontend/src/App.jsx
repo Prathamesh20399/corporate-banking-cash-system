@@ -12,13 +12,22 @@ import OnboardingForm from './components/onboarding/OnboardingForm';
 import OnboardingDocumentForm from './components/onboarding/OnboardingDocumentForm';
 import OnboardingReview from './components/onboarding/OnboardingReview';
 
+import CorporateDirectoryList from './components/corporate/CorporateDirectoryList';
+import CorporateDirectoryDetails from './components/corporate/CorporateDirectoryDetails';
+
 
 const NAV_ITEMS = [
     'Overview',
     'Corporate Onboarding',
+    'Corporate Directory',
     'Accounts',
     'Transfers',
     'Approvals'
+];
+
+const EDITABLE_STATUSES = [
+    'DRAFT',
+    'CLARIFICATION_REQUIRED'
 ];
 
 
@@ -37,7 +46,10 @@ export default function App() {
     const [busy, setBusy] = useState(false);
 
 
+    // --------------------------------------------------
     // Corporate Onboarding state
+    // --------------------------------------------------
+
     const [selectedApplicationId, setSelectedApplicationId] = useState(null);
 
     const [showOnboardingForm, setShowOnboardingForm] = useState(false);
@@ -48,6 +60,8 @@ export default function App() {
     // Document registration state
     const [showDocumentForm, setShowDocumentForm] = useState(false);
 
+    const [documentApplication, setDocumentApplication] = useState(null);
+
 
     // Application review state
     const [showReviewForm, setShowReviewForm] = useState(false);
@@ -55,7 +69,56 @@ export default function App() {
     const [reviewingApplication, setReviewingApplication] = useState(null);
 
 
-    // Reset all onboarding navigation states
+    // --------------------------------------------------
+    // Corporate Directory state
+    // --------------------------------------------------
+
+    const [selectedCorporateId, setSelectedCorporateId] = useState(null);
+
+
+    // --------------------------------------------------
+    // Role-based authorization
+    // --------------------------------------------------
+
+    const isBankCorporateAdmin =
+        me?.userType === 'BANK' &&
+        (
+            me?.roles?.some(
+                role => role.roleCode === 'BANK_CORPORATE_ADMIN'
+            ) ?? false
+        );
+
+
+    const isBankOnboardingOfficer =
+        me?.userType === 'BANK' &&
+        (
+            me?.roles?.some(
+                role => role.roleCode === 'BANK_ONBOARDING_OFFICER'
+            ) ?? false
+        );
+
+
+    // Authorized bank users can access onboarding
+    const canAccessOnboarding =
+        isBankCorporateAdmin ||
+        isBankOnboardingOfficer;
+
+
+    // Only Bank Corporate Admin can create applications
+    const canCreateApplication =
+        isBankCorporateAdmin;
+
+
+    // Corporate Directory access
+    // Currently enabled for the role tested with Directory APIs.
+    const canAccessCorporateDirectory =
+        isBankCorporateAdmin;
+
+
+    // --------------------------------------------------
+    // Reset onboarding state
+    // --------------------------------------------------
+
     function resetOnboardingState() {
 
         setSelectedApplicationId(null);
@@ -64,13 +127,27 @@ export default function App() {
         setEditingApplication(null);
 
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setShowReviewForm(false);
         setReviewingApplication(null);
     }
 
 
-    // Authenticate through Identity Service
+    // --------------------------------------------------
+    // Reset Corporate Directory state
+    // --------------------------------------------------
+
+    function resetCorporateDirectoryState() {
+
+        setSelectedCorporateId(null);
+    }
+
+
+    // --------------------------------------------------
+    // Authentication
+    // --------------------------------------------------
+
     async function login(event) {
 
         event.preventDefault();
@@ -112,6 +189,7 @@ export default function App() {
             setPage('Overview');
 
             resetOnboardingState();
+            resetCorporateDirectoryState();
 
             setCredentials({
                 email: credentials.email.trim(),
@@ -145,6 +223,7 @@ export default function App() {
         setPage('Overview');
 
         resetOnboardingState();
+        resetCorporateDirectoryState();
 
         setCredentials({
             email: '',
@@ -155,8 +234,19 @@ export default function App() {
     }
 
 
+    // --------------------------------------------------
+    // Application navigation
+    // --------------------------------------------------
+
     // Open existing application
     function handleApplicationSelect(applicationId) {
+
+        if (!canAccessOnboarding) {
+            setError(
+                'You are not authorized to access bank onboarding applications.'
+            );
+            return;
+        }
 
         setSelectedApplicationId(applicationId);
 
@@ -164,6 +254,7 @@ export default function App() {
         setEditingApplication(null);
 
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setShowReviewForm(false);
         setReviewingApplication(null);
@@ -181,8 +272,18 @@ export default function App() {
     }
 
 
-    // Open new application form
+    // --------------------------------------------------
+    // Application creation
+    // --------------------------------------------------
+
     function handleNewApplication() {
+
+        if (!canCreateApplication) {
+            setError(
+                'Only Bank Corporate Administrators can create onboarding applications.'
+            );
+            return;
+        }
 
         resetOnboardingState();
 
@@ -206,6 +307,7 @@ export default function App() {
         setShowOnboardingForm(false);
 
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setShowReviewForm(false);
         setReviewingApplication(null);
@@ -216,11 +318,33 @@ export default function App() {
     }
 
 
-    // Open existing application in edit mode
+    // --------------------------------------------------
+    // Application editing
+    // --------------------------------------------------
+
     function handleEditApplication(application) {
 
         if (!application?.id) {
-            setError('Cannot edit an application without an application ID.');
+            setError(
+                'Cannot edit an application without an application ID.'
+            );
+            return;
+        }
+
+        const isOwner =
+            application.applicantUserId === me?.userId;
+
+        const isEditableStatus =
+            EDITABLE_STATUSES.includes(application.status);
+
+        if (
+            !isBankCorporateAdmin ||
+            !isOwner ||
+            !isEditableStatus
+        ) {
+            setError(
+                'You are not authorized to edit this application.'
+            );
             return;
         }
 
@@ -231,6 +355,7 @@ export default function App() {
         setShowOnboardingForm(true);
 
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setShowReviewForm(false);
         setReviewingApplication(null);
@@ -252,7 +377,9 @@ export default function App() {
         setEditingApplication(null);
 
         setShowOnboardingForm(false);
+
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setShowReviewForm(false);
         setReviewingApplication(null);
@@ -277,15 +404,40 @@ export default function App() {
     }
 
 
-    // Open document registration form
+    // --------------------------------------------------
+    // Document registration
+    // --------------------------------------------------
+
     function handleRegisterDocument(application) {
 
         if (!application?.id) {
-            setError('Cannot register a document without an application ID.');
+            setError(
+                'Cannot register a document without an application ID.'
+            );
+            return;
+        }
+
+        const isOwner =
+            application.applicantUserId === me?.userId;
+
+        const isEditableStatus =
+            EDITABLE_STATUSES.includes(application.status);
+
+        if (
+            !isBankCorporateAdmin ||
+            !isOwner ||
+            !isEditableStatus
+        ) {
+            setError(
+                'You are not authorized to register documents for this application.'
+            );
             return;
         }
 
         setSelectedApplicationId(application.id);
+
+        // Preserve application details for ownership/status checks
+        setDocumentApplication(application);
 
         setShowOnboardingForm(false);
         setEditingApplication(null);
@@ -310,13 +462,14 @@ export default function App() {
         }
 
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setSelectedApplicationId(application.id);
 
         setError('');
 
-        // OnboardingDetails will mount again
-        // and retrieve the updated document list.
+        // OnboardingDetails mounts again and retrieves
+        // the updated application and document list.
     }
 
 
@@ -324,19 +477,39 @@ export default function App() {
     function handleCancelDocument() {
 
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setError('');
 
-        // Keep selectedApplicationId unchanged
-        // so the user returns to application details.
+        // Preserve selectedApplicationId to return
+        // to the application details screen.
     }
 
 
-    // Open application review form
+    // --------------------------------------------------
+    // Bank Onboarding Officer review
+    // --------------------------------------------------
+
     function handleReviewApplication(application) {
 
         if (!application?.id) {
-            setError('Cannot review an application without an application ID.');
+            setError(
+                'Cannot review an application without an application ID.'
+            );
+            return;
+        }
+
+        const isOwnApplication =
+            application.applicantUserId === me?.userId;
+
+        if (
+            !isBankOnboardingOfficer ||
+            application.status !== 'SUBMITTED' ||
+            isOwnApplication
+        ) {
+            setError(
+                'You are not authorized to review this application.'
+            );
             return;
         }
 
@@ -350,6 +523,7 @@ export default function App() {
         setEditingApplication(null);
 
         setShowDocumentForm(false);
+        setDocumentApplication(null);
 
         setError('');
     }
@@ -365,18 +539,15 @@ export default function App() {
             return;
         }
 
-        // Close review form
         setShowReviewForm(false);
         setReviewingApplication(null);
 
-        // Preserve selected application
         setSelectedApplicationId(application.id);
 
         setError('');
 
-        // OnboardingDetails will mount again
-        // and fetch the latest application status,
-        // review history, and other details.
+        // OnboardingDetails mounts again and retrieves
+        // the latest application status and review history.
     }
 
 
@@ -393,8 +564,66 @@ export default function App() {
     }
 
 
-    // Handle main navigation
+    // --------------------------------------------------
+    // Corporate Directory navigation
+    // --------------------------------------------------
+
+    function handleCorporateSelect(corporateId) {
+
+        if (!canAccessCorporateDirectory) {
+            setError(
+                'You are not authorized to access Corporate Directory.'
+            );
+            return;
+        }
+
+        if (!corporateId) {
+            setError(
+                'Cannot open corporate details without a corporate ID.'
+            );
+            return;
+        }
+
+        setSelectedCorporateId(corporateId);
+
+        setError('');
+    }
+
+
+    // Return to Corporate Directory list
+    function handleBackToCorporateDirectory() {
+
+        setSelectedCorporateId(null);
+
+        setError('');
+    }
+
+
+    // --------------------------------------------------
+    // Main navigation
+    // --------------------------------------------------
+
     function handleNavigation(item) {
+
+        if (
+            item === 'Corporate Onboarding' &&
+            !canAccessOnboarding
+        ) {
+            setError(
+                'You do not have permission to access bank corporate onboarding.'
+            );
+            return;
+        }
+
+        if (
+            item === 'Corporate Directory' &&
+            !canAccessCorporateDirectory
+        ) {
+            setError(
+                'You do not have permission to access Corporate Directory.'
+            );
+            return;
+        }
 
         setPage(item);
         setError('');
@@ -402,10 +631,17 @@ export default function App() {
         if (item !== 'Corporate Onboarding') {
             resetOnboardingState();
         }
+
+        if (item !== 'Corporate Directory') {
+            resetCorporateDirectoryState();
+        }
     }
 
 
+    // --------------------------------------------------
     // Login screen
+    // --------------------------------------------------
+
     if (!me) {
 
         return (
@@ -436,8 +672,8 @@ export default function App() {
                             required
                             value={credentials.email}
                             onChange={e =>
-                                setCredentials(prev => ({
-                                    ...prev,
+                                setCredentials(previous => ({
+                                    ...previous,
                                     email: e.target.value
                                 }))
                             }
@@ -453,8 +689,8 @@ export default function App() {
                             required
                             value={credentials.password}
                             onChange={e =>
-                                setCredentials(prev => ({
-                                    ...prev,
+                                setCredentials(previous => ({
+                                    ...previous,
                                     password: e.target.value
                                 }))
                             }
@@ -475,7 +711,10 @@ export default function App() {
     }
 
 
+    // --------------------------------------------------
     // Authenticated application
+    // --------------------------------------------------
+
     return (
         <div className="shell">
 
@@ -487,7 +726,19 @@ export default function App() {
 
                 <nav aria-label="Main navigation">
 
-                    {NAV_ITEMS.map(item => (
+                    {NAV_ITEMS.filter(item => {
+
+                        if (item === 'Corporate Onboarding') {
+                            return canAccessOnboarding;
+                        }
+
+                        if (item === 'Corporate Directory') {
+                            return canAccessCorporateDirectory;
+                        }
+
+                        return true;
+
+                    }).map(item => (
 
                         <button
                             type="button"
@@ -594,7 +845,20 @@ export default function App() {
                 {/* Corporate Onboarding */}
                 {page === 'Corporate Onboarding' && (
 
-                    showReviewForm ? (
+                    !canAccessOnboarding ? (
+
+                        <section className="card">
+
+                            <h2>Access Restricted</h2>
+
+                            <div className="error" role="alert">
+                                You do not have permission to access
+                                bank corporate onboarding.
+                            </div>
+
+                        </section>
+
+                    ) : showReviewForm ? (
 
                         <OnboardingReview
                             application={reviewingApplication}
@@ -607,6 +871,8 @@ export default function App() {
 
                         <OnboardingDocumentForm
                             applicationId={selectedApplicationId}
+                            application={documentApplication}
+                            currentUser={me}
                             onRegistered={handleDocumentRegistered}
                             onCancel={handleCancelDocument}
                         />
@@ -616,6 +882,7 @@ export default function App() {
                         <OnboardingForm
                             key={editingApplication?.id ?? 'new'}
                             application={editingApplication}
+                            currentUser={me}
                             onCreated={handleApplicationCreated}
                             onUpdated={handleApplicationUpdated}
                             onCancel={handleCancelApplication}
@@ -636,23 +903,64 @@ export default function App() {
 
                         <>
 
-                            <div className="row">
+                            {/* New Application: Bank Corporate Admin only */}
+                            {canCreateApplication && (
 
-                                <button
-                                    type="button"
-                                    className="onboarding-view-btn"
-                                    onClick={handleNewApplication}
-                                >
-                                    + New Application
-                                </button>
+                                <div className="row">
 
-                            </div>
+                                    <button
+                                        type="button"
+                                        className="onboarding-view-btn"
+                                        onClick={handleNewApplication}
+                                    >
+                                        + New Application
+                                    </button>
+
+                                </div>
+
+                            )}
 
                             <OnboardingList
                                 onSelect={handleApplicationSelect}
+                                currentUser={me}
                             />
 
                         </>
+
+                    )
+
+                )}
+
+
+                {/* Corporate Directory */}
+                {page === 'Corporate Directory' && (
+
+                    !canAccessCorporateDirectory ? (
+
+                        <section className="card">
+
+                            <h2>Access Restricted</h2>
+
+                            <div className="error" role="alert">
+                                You do not have permission to access
+                                Corporate Directory.
+                            </div>
+
+                        </section>
+
+                    ) : selectedCorporateId ? (
+
+                        <CorporateDirectoryDetails
+                            corporateId={selectedCorporateId}
+                            currentUser={me}
+                            onBack={handleBackToCorporateDirectory}
+                        />
+
+                    ) : (
+
+                        <CorporateDirectoryList
+                            onSelect={handleCorporateSelect}
+                        />
 
                     )
 

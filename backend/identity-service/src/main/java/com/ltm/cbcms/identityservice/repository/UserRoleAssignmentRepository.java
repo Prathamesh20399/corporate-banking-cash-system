@@ -6,4 +6,9 @@ import java.util.List;
 
 public interface UserRoleAssignmentRepository extends JpaRepository<UserRoleAssignment, String> {
     List<UserRoleAssignment> findByUserId(String userId);
+
+    List<UserRoleAssignment> findByCorporateIdAndRoleCode(
+            String corporateId,
+            String roleCode
+    );
 }

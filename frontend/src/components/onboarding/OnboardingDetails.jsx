@@ -23,6 +23,7 @@ export default function OnboardingDetails({
     const [message, setMessage] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
+
     // Fetch application details
     useEffect(() => {
 
@@ -79,6 +80,28 @@ export default function OnboardingDetails({
             return;
         }
 
+        // Verify Bank Corporate Admin role
+        const isBankCorporateAdmin =
+            currentUser?.userType === 'BANK' &&
+            (
+                currentUser?.roles?.some(
+                    role => role.roleCode === 'BANK_CORPORATE_ADMIN'
+                ) ?? false
+            );
+
+        // Verify application ownership
+        const isOwner =
+            application.applicantUserId === currentUser?.userId;
+
+        // Prevent unauthorized submission
+        if (!isBankCorporateAdmin || !isOwner) {
+            setError(
+                'You are not authorized to submit this application.'
+            );
+            return;
+        }
+
+        // Validate application status
         if (!EDITABLE_STATUSES.includes(application.status)) {
             setError(
                 'This application cannot be submitted in its current status.'
@@ -86,6 +109,7 @@ export default function OnboardingDetails({
             return;
         }
 
+        // Validate document registration
         if (!application.documents?.length) {
             setError(
                 'At least one supporting document must be registered before submission.'
@@ -93,6 +117,7 @@ export default function OnboardingDetails({
             return;
         }
 
+        // Ask for confirmation
         const confirmed = window.confirm(
             `Are you sure you want to submit "${application.legalName}" for review?\n\n` +
             'After submission, the application cannot be edited unless clarification is requested.'
@@ -121,6 +146,7 @@ export default function OnboardingDetails({
                 );
             }
 
+            // Update displayed application
             setApplication(response);
 
             setMessage(
@@ -187,18 +213,24 @@ export default function OnboardingDetails({
         application.applicantUserId === currentUser?.userId;
 
 
-    // Corporate Admin role
-    const isCorporateAdmin =
-        currentUser?.roles?.some(
-            role => role.roleCode === 'CORPORATE_ADMIN'
-        ) ?? false;
+    // Bank Corporate Admin role
+    const isBankCorporateAdmin =
+        currentUser?.userType === 'BANK' &&
+        (
+            currentUser?.roles?.some(
+                role => role.roleCode === 'BANK_CORPORATE_ADMIN'
+            ) ?? false
+        );
 
 
     // Bank Onboarding Officer role
     const isBankOnboardingOfficer =
-        currentUser?.roles?.some(
-            role => role.roleCode === 'BANK_ONBOARDING_OFFICER'
-        ) ?? false;
+        currentUser?.userType === 'BANK' &&
+        (
+            currentUser?.roles?.some(
+                role => role.roleCode === 'BANK_ONBOARDING_OFFICER'
+            ) ?? false
+        );
 
 
     // Verify editable application status
@@ -206,16 +238,17 @@ export default function OnboardingDetails({
         EDITABLE_STATUSES.includes(application.status);
 
 
-    // Corporate Admin permissions
+    // Bank Corporate Admin permissions
     const canEdit =
         isOwner &&
-        isCorporateAdmin &&
+        isBankCorporateAdmin &&
         isEditableStatus;
 
 
+    // Bank Corporate Admin submission permissions
     const canSubmit =
         isOwner &&
-        isCorporateAdmin &&
+        isBankCorporateAdmin &&
         isEditableStatus;
 
 
@@ -240,7 +273,7 @@ export default function OnboardingDetails({
 
                 <div className="buttons">
 
-                    {/* Corporate Admin: Edit Application */}
+                    {/* Bank Corporate Admin: Edit Application */}
                     {canEdit && (
                         <button
                             type="button"
@@ -253,7 +286,7 @@ export default function OnboardingDetails({
                     )}
 
 
-                    {/* Corporate Admin: Register Document */}
+                    {/* Bank Corporate Admin: Register Document */}
                     {canEdit && (
                         <button
                             type="button"
@@ -266,7 +299,7 @@ export default function OnboardingDetails({
                     )}
 
 
-                    {/* Corporate Admin: Submit Application */}
+                    {/* Bank Corporate Admin: Submit Application */}
                     {canSubmit && (
                         <button
                             type="button"
@@ -286,7 +319,7 @@ export default function OnboardingDetails({
                     )}
 
 
-                    {/* Bank Officer: Review Application */}
+                    {/* Bank Onboarding Officer: Review Application */}
                     {canReview && (
                         <button
                             type="button"

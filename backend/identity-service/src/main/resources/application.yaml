@@ -34,3 +34,8 @@ management:
     web:
       exposure:
         include: health,info
+
+cbcms:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN}
+  dev:
+    initial-corporate-password: ${CBCMS_INITIAL_CORPORATE_PASSWORD}

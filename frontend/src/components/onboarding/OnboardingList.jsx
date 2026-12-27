@@ -11,7 +11,10 @@ const STATUSES = [
     'REJECTED'
 ];
 
-export default function OnboardingList({ onSelect }) {
+export default function OnboardingList({
+                                           onSelect,
+                                           currentUser
+                                       }) {
 
     const [applications, setApplications] = useState([]);
     const [status, setStatus] = useState('');
@@ -19,11 +22,47 @@ export default function OnboardingList({ onSelect }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
+
+    // Verify Bank Corporate Admin role
+    const isBankCorporateAdmin =
+        currentUser?.userType === 'BANK' &&
+        (
+            currentUser?.roles?.some(
+                role => role.roleCode === 'BANK_CORPORATE_ADMIN'
+            ) ?? false
+        );
+
+
+    // Verify Bank Onboarding Officer role
+    const isBankOnboardingOfficer =
+        currentUser?.userType === 'BANK' &&
+        (
+            currentUser?.roles?.some(
+                role => role.roleCode === 'BANK_ONBOARDING_OFFICER'
+            ) ?? false
+        );
+
+
+    // Only authorized bank users can access onboarding
+    const canViewApplications =
+        isBankCorporateAdmin ||
+        isBankOnboardingOfficer;
+
+
+    // Fetch applications
     useEffect(() => {
 
         let active = true;
 
         async function loadApplications() {
+
+            // Prevent unauthorized API requests
+            if (!canViewApplications) {
+                setApplications([]);
+                setError('');
+                setLoading(false);
+                return;
+            }
 
             setLoading(true);
             setError('');
@@ -31,6 +70,7 @@ export default function OnboardingList({ onSelect }) {
 
             try {
 
+                // Apply filtering at database level
                 const query = status
                     ? `?status=${encodeURIComponent(status)}`
                     : '';
@@ -47,20 +87,19 @@ export default function OnboardingList({ onSelect }) {
                     );
                 }
 
-                // Apply the selected status filter to the response.
-                const filteredApplications = status
-                    ? response.filter(
-                        application => application.status === status
-                    )
-                    : response;
-
-                setApplications(filteredApplications);
+                // Backend handles status and ownership filtering
+                setApplications(response);
 
             } catch (err) {
 
                 if (!active) return;
 
-                setError(err.message);
+                setError(
+                    err instanceof Error
+                        ? err.message
+                        : 'Failed to load onboarding applications.'
+                );
+
                 setApplications([]);
 
             } finally {
@@ -77,16 +116,22 @@ export default function OnboardingList({ onSelect }) {
             active = false;
         };
 
-    }, [status, refreshKey]);
+    }, [status, refreshKey, canViewApplications]);
 
+
+    // Handle status filter
     function handleStatusChange(event) {
         setStatus(event.target.value);
     }
 
+
+    // Refresh application list
     function handleRefresh() {
         setRefreshKey(previous => previous + 1);
     }
 
+
+    // Empty list message
     function getEmptyMessage() {
 
         if (!status) {
@@ -98,8 +143,27 @@ export default function OnboardingList({ onSelect }) {
         return `No applications found with status "${formattedStatus}".`;
     }
 
+
+    // Unauthorized access
+    if (!canViewApplications) {
+        return (
+            <section className="card">
+
+                <h2>Access Restricted</h2>
+
+                <div className="error" role="alert">
+                    You do not have permission to access
+                    bank corporate onboarding applications.
+                </div>
+
+            </section>
+        );
+    }
+
+
     return (
         <>
+
             <h1>Corporate Onboarding</h1>
 
             <section className="card">
@@ -119,6 +183,8 @@ export default function OnboardingList({ onSelect }) {
 
                 </div>
 
+
+                {/* Status Filter */}
                 <label>
                     Filter by status
 
@@ -126,6 +192,7 @@ export default function OnboardingList({ onSelect }) {
                         className="onboarding-status-select"
                         value={status}
                         onChange={handleStatusChange}
+                        disabled={loading}
                     >
                         <option value="">
                             All Applications
@@ -140,24 +207,33 @@ export default function OnboardingList({ onSelect }) {
                     </select>
                 </label>
 
+
+                {/* Loading */}
                 {loading && (
                     <p>Loading applications...</p>
                 )}
 
+
+                {/* Error */}
                 {error && (
                     <div className="error" role="alert">
                         {error}
                     </div>
                 )}
 
+
+                {/* Empty List */}
                 {!loading && !error && applications.length === 0 && (
                     <div className="card">
                         <p>{getEmptyMessage()}</p>
                     </div>
                 )}
 
+
+                {/* Application List */}
                 {!loading && !error && applications.length > 0 && (
                     <>
+
                         <p>
                             Showing {applications.length} application(s)
                             {status
@@ -166,6 +242,7 @@ export default function OnboardingList({ onSelect }) {
                         </p>
 
                         <table>
+
                             <thead>
                             <tr>
                                 <th>Legal Name</th>
@@ -195,9 +272,9 @@ export default function OnboardingList({ onSelect }) {
                                     </td>
 
                                     <td>
-                                        <span className="badge">
-                                            {application.status?.replaceAll('_', ' ')}
-                                        </span>
+                                            <span className="badge">
+                                                {application.status?.replaceAll('_', ' ')}
+                                            </span>
                                     </td>
 
                                     <td>
@@ -215,11 +292,14 @@ export default function OnboardingList({ onSelect }) {
                             ))}
 
                             </tbody>
+
                         </table>
+
                     </>
                 )}
 
             </section>
+
         </>
     );
 }

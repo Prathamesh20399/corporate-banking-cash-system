@@ -1,9 +1,12 @@
 package com.ltm.cbcms.identityservice.config;
 
+import com.ltm.cbcms.identityservice.security.InternalServiceTokenFilter;
 import com.ltm.cbcms.identityservice.security.JwtAuthFilter;
 import com.ltm.cbcms.identityservice.security.JwtService;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -20,20 +23,99 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableWebSecurity
 public class SecurityConfig {
 
+    // --------------------------------------------------
+    // INTERNAL SERVICE AUTHENTICATION
+    // --------------------------------------------------
+
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, JwtService jwtService) throws Exception {
+    @Order(1)
+    public SecurityFilterChain internalServiceFilterChain(
+            HttpSecurity http,
+            InternalServiceTokenFilter internalTokenFilter)
+            throws Exception {
+
         http
+                .securityMatcher(
+                        "/internal/v1/corporate-admins/**"
+                )
                 .csrf(AbstractHttpConfigurer::disable)
-                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(s ->
+                        s.sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/session").permitAll()
-                        .requestMatchers("/actuator/health", "/error").permitAll()
-                        .anyRequest().authenticated())
-                .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class);
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/internal/v1/corporate-admins/provision"
+                        ).hasAuthority("ROLE_INTERNAL_SERVICE")
+                        .anyRequest().denyAll()
+                )
+                .exceptionHandling(e ->
+                        e.authenticationEntryPoint(
+                                new HttpStatusEntryPoint(
+                                        HttpStatus.UNAUTHORIZED
+                                )
+                        )
+                )
+                .addFilterBefore(
+                        internalTokenFilter,
+                        UsernamePasswordAuthenticationFilter.class
+                );
+
         return http.build();
     }
 
+    // --------------------------------------------------
+    // EXISTING JWT AUTHENTICATION
+    // --------------------------------------------------
+
     @Bean
-    public PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
+    @Order(2)
+    public SecurityFilterChain filterChain(
+            HttpSecurity http,
+            JwtService jwtService)
+            throws Exception {
+
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(s ->
+                        s.sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
+                .authorizeHttpRequests(a -> a
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/auth/session"
+                        ).permitAll()
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/error"
+                        ).permitAll()
+                        .anyRequest().authenticated()
+                )
+                .exceptionHandling(e ->
+                        e.authenticationEntryPoint(
+                                new HttpStatusEntryPoint(
+                                        HttpStatus.UNAUTHORIZED
+                                )
+                        )
+                )
+                .addFilterBefore(
+                        new JwtAuthFilter(jwtService),
+                        UsernamePasswordAuthenticationFilter.class
+                );
+
+        return http.build();
+    }
+
+    // --------------------------------------------------
+    // PASSWORD ENCODER
+    // --------------------------------------------------
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
 }

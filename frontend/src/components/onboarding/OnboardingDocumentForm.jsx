@@ -3,6 +3,11 @@ import { apiRequest } from '../../api/apiClient';
 
 const BASE_URL = '/api/v1/onboarding/applications';
 
+const EDITABLE_STATUSES = [
+    'DRAFT',
+    'CLARIFICATION_REQUIRED'
+];
+
 const INITIAL_FORM = {
     documentType: '',
     fileName: '',
@@ -12,15 +17,55 @@ const INITIAL_FORM = {
 
 export default function OnboardingDocumentForm({
                                                    applicationId,
+                                                   application,
+                                                   currentUser,
                                                    onRegistered,
                                                    onCancel
                                                }) {
 
     const [form, setForm] = useState({ ...INITIAL_FORM });
+
     const [loading, setLoading] = useState(false);
+
     const [error, setError] = useState('');
 
+
+    // --------------------------------------------------
+    // Role-based authorization
+    // --------------------------------------------------
+
+    const isBankCorporateAdmin =
+        currentUser?.userType === 'BANK' &&
+        (
+            currentUser?.roles?.some(
+                role => role.roleCode === 'BANK_CORPORATE_ADMIN'
+            ) ?? false
+        );
+
+
+    // Verify application ownership
+    const isOwner =
+        application?.applicantUserId === currentUser?.userId;
+
+
+    // Verify editable application status
+    const isEditableStatus =
+        EDITABLE_STATUSES.includes(application?.status);
+
+
+    // Document registration permissions
+    const canRegisterDocument =
+        isBankCorporateAdmin &&
+        isOwner &&
+        isEditableStatus;
+
+
+    // --------------------------------------------------
+    // Form handling
+    // --------------------------------------------------
+
     function handleChange(event) {
+
         const { name, value } = event.target;
 
         setForm(previous => ({
@@ -29,15 +74,37 @@ export default function OnboardingDocumentForm({
         }));
     }
 
+
+    // --------------------------------------------------
+    // Register document metadata
+    // --------------------------------------------------
+
     async function handleSubmit(event) {
+
         event.preventDefault();
 
         if (loading) return;
+
+        // Prevent unauthorized document registration
+        if (!canRegisterDocument) {
+            setError(
+                'You are not authorized to register documents for this application.'
+            );
+            return;
+        }
+
+        if (!applicationId || application?.id !== applicationId) {
+            setError(
+                'Application information is invalid or unavailable.'
+            );
+            return;
+        }
 
         setLoading(true);
         setError('');
 
         try {
+
             const payload = {
                 documentType: form.documentType.trim(),
                 fileName: form.fileName.trim(),
@@ -53,21 +120,65 @@ export default function OnboardingDocumentForm({
                 }
             );
 
+            if (!response?.id) {
+                throw new Error(
+                    'Document registration response did not contain an application ID.'
+                );
+            }
+
             onRegistered(response);
 
         } catch (err) {
+
             setError(
                 err instanceof Error
                     ? err.message
                     : 'Document registration failed.'
             );
+
         } finally {
+
             setLoading(false);
         }
     }
 
+
+    // --------------------------------------------------
+    // Unauthorized access
+    // --------------------------------------------------
+
+    if (!canRegisterDocument) {
+
+        return (
+            <section className="card">
+
+                <h2>Access Restricted</h2>
+
+                <div className="error" role="alert">
+                    You do not have permission to register
+                    documents for this onboarding application.
+                </div>
+
+                <button
+                    type="button"
+                    className="onboarding-refresh-btn"
+                    onClick={onCancel}
+                >
+                    Back to Application
+                </button>
+
+            </section>
+        );
+    }
+
+
+    // --------------------------------------------------
+    // Document registration UI
+    // --------------------------------------------------
+
     return (
         <>
+
             <div className="row">
 
                 <h1>Register Supporting Document</h1>
@@ -82,6 +193,7 @@ export default function OnboardingDocumentForm({
                 </button>
 
             </div>
+
 
             <section className="card">
 
@@ -102,14 +214,18 @@ export default function OnboardingDocumentForm({
                     document itself.
                 </p>
 
+
+                {/* Error Message */}
                 {error && (
                     <div className="error" role="alert">
                         {error}
                     </div>
                 )}
 
+
                 <form className="form" onSubmit={handleSubmit}>
 
+                    {/* Document Type */}
                     <label>
                         Document Type *
 
@@ -124,6 +240,8 @@ export default function OnboardingDocumentForm({
                         />
                     </label>
 
+
+                    {/* File Name */}
                     <label>
                         File Name *
 
@@ -138,6 +256,8 @@ export default function OnboardingDocumentForm({
                         />
                     </label>
 
+
+                    {/* Storage Key */}
                     <label>
                         Storage Key *
 
@@ -152,6 +272,8 @@ export default function OnboardingDocumentForm({
                         />
                     </label>
 
+
+                    {/* Checksum */}
                     <label>
                         Checksum (Optional)
 
@@ -165,6 +287,8 @@ export default function OnboardingDocumentForm({
                         />
                     </label>
 
+
+                    {/* Form Actions */}
                     <div className="buttons">
 
                         <button
@@ -190,6 +314,7 @@ export default function OnboardingDocumentForm({
                 </form>
 
             </section>
+
         </>
     );
 }
