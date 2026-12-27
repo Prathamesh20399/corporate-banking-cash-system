@@ -4,6 +4,7 @@ import com.ltm.cbcms.identityservice.security.InternalServiceTokenFilter;
 import com.ltm.cbcms.identityservice.security.JwtAuthFilter;
 import com.ltm.cbcms.identityservice.security.JwtService;
 
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -117,5 +118,19 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+
+    @Bean
+    public FilterRegistrationBean<InternalServiceTokenFilter>
+    internalTokenFilterRegistration(
+            InternalServiceTokenFilter filter) {
+
+        FilterRegistrationBean<InternalServiceTokenFilter> registration =
+                new FilterRegistrationBean<>(filter);
+
+        registration.setEnabled(false);
+
+        return registration;
     }
 }

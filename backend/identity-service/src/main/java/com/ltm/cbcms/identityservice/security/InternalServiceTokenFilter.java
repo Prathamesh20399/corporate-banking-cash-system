@@ -40,6 +40,16 @@ public class InternalServiceTokenFilter extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+
+        return !(
+                "POST".equalsIgnoreCase(request.getMethod())
+                        && "/internal/v1/corporate-admins/provision"
+                        .equals(request.getServletPath())
+        );
+    }
+
+    @Override
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,
